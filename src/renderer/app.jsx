@@ -8,6 +8,7 @@ import {
   ConsoleSection, DpiSection, LightingSection, ButtonsSection,
   PerfSection, ProfilesSection, SettingsSection
 } from './sections.jsx'
+import { bleConnect, bleDisconnect } from './ble-bridge.js'
 
 // ─── helpers de conversão ─────────────────────────────────────────────────────
 const hexToRgb = (hex) => ({
@@ -241,6 +242,12 @@ export default function App(){
     const tag = mode==='bluetooth' ? 'BLE' : 'USB'
     addLog({t:ts(),tag,cls:'info',m:'Searching for mouse...'})
     try {
+      if (mode === 'bluetooth') {
+        const ok = await bleConnect()
+        if (!ok) {
+          throw new Error('Bluetooth selection failed or was cancelled')
+        }
+      }
       const res = await api.connect(mode)
       if(res.ok){
         setConnected(true); setConnMode(res.mode)
@@ -291,6 +298,7 @@ export default function App(){
         appliedRef.current=null
         addLog({t:ts(),tag:'USB',cls:'err',m:'Mouse disconnected'})
         showToast('Mouse disconnected', true)
+        bleDisconnect()
       }),
       api.onTraySearch(()=>{ reconnectRef.current?.() }),
     ]

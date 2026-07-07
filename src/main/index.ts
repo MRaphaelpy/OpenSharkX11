@@ -8,6 +8,8 @@ import { homedir } from 'os'
 import * as usb from 'usb'
 import { AttackSharkX11 } from './driver/src/core/AttackSharkX11.js'
 import { AttackSharkX11BLE } from './driver/src/core/AttackSharkX11BLE.js'
+import { AttackSharkX11Win } from './driver/src/core/AttackSharkX11Win.js'
+import { AttackSharkX11WinBLE, setBleActiveWindowGetter } from './driver/src/core/AttackSharkX11WinBLE.js'
 import { ConnectionMode } from './driver/src/types.js'
 import { DpiBuilder } from './driver/src/protocols/DpiBuilder.js'
 import { MacrosBuilder, macroTemplates, type MacroTuple, FirmwareAction, Modifiers } from './driver/src/protocols/MacrosBuilder.js'
@@ -16,8 +18,12 @@ import { CustomMacroBuilder, MacroMode } from './driver/src/protocols/CustomMacr
 import { LedMode, type RgbColor } from './driver/src/types.js'
 import { UserPreferencesBuilder, LightMode } from './driver/src/protocols/UserPreferencesBuilder.js'
 
+const IS_WIN = process.platform === 'win32'
+
 // ─── persistência ─────────────────────────────────────────────────────────────
-const CFG = join(homedir(), '.config', 'opensharkx11')
+const CFG = IS_WIN
+  ? join(process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming'), 'opensharkx11')
+  : join(homedir(), '.config', 'opensharkx11')
 mkdirSync(CFG, { recursive: true })
 const STATE_FILE = join(CFG, 'state.json')
 const PROFILES_FILE = join(CFG, 'profiles.json')
@@ -30,7 +36,7 @@ const save = (f: string, d: unknown) => writeFileSync(f, JSON.stringify(d, null,
 
 // ─── fila segura (min 300ms entre comandos USB) ───────────────────────────────
 const SAFE_DELAY = 300
-type AnyDriver = AttackSharkX11 | AttackSharkX11BLE
+type AnyDriver = AttackSharkX11 | AttackSharkX11BLE | AttackSharkX11Win | AttackSharkX11WinBLE
 let driver: AnyDriver | null = null
 let queue: Promise<unknown> = Promise.resolve()
 let mainWin: BrowserWindow | null = null
@@ -296,7 +302,29 @@ function createWindow(): void {
     },
   })
 
-  mainWin.on('ready-to-show', () => mainWin!.show())
+  mainWin.on('ready-to-show', () => {
+    setBleActiveWindowGetter(() => mainWin)
+    mainWin!.show()
+  })
+
+  // Handle Electron Web Bluetooth selection without dialog
+  mainWin.webContents.on('select-bluetooth-device', (event, deviceList, callback) => {
+    event.preventDefault()
+    
+    // Find matching device
+    const matched = deviceList.find(d => 
+      d.deviceName.toLowerCase().includes('x11mouse2') || 
+      d.deviceName.toLowerCase().includes('x11') || 
+      d.deviceName.toLowerCase().includes('shark') ||
+      d.deviceName.toLowerCase().includes('rw-ble')
+    )
+
+    if (matched) {
+      callback(matched.deviceId)
+    } else if (deviceList.length > 0) {
+      callback(deviceList[0].deviceId)
+    }
+  })
 
   mainWin.on('close', (e) => {
     if (!appIsQuitting) { e.preventDefault(); mainWin?.hide() }
@@ -330,6 +358,9 @@ app.whenReady().then(() => {
   ipcMain.on('win:minimize', () => mainWin?.hide())
   ipcMain.on('win:maximize', () => mainWin?.isMaximized() ? mainWin!.unmaximize() : mainWin?.maximize())
   ipcMain.on('win:close',   () => mainWin?.close())
+  ipcMain.on('ble:log', (_evt, msg: string) => {
+    console.log('[renderer-ble]', msg)
+  })
 
   // ── conexão ──
   ipcMain.handle('device:connect', async (_evt, preferredMode?: 'wireless' | 'wired' | 'bluetooth') => {
@@ -360,8 +391,8 @@ app.whenReady().then(() => {
         mainWin?.webContents.send('mouse:dpiStage', stage)
       })
 
-      // BLE disconnect event; USB uses 'error' event
-      if (d instanceof AttackSharkX11BLE) {
+      // BLE disconnect event (Linux only); USB/HID uses 'error' event
+      if (!IS_WIN && AttackSharkX11BLE && d instanceof AttackSharkX11BLE) {
         d.on('disconnect', () => {
           console.warn('[ble] mouse desconectou')
           if (batteryPollTimer) { clearInterval(batteryPollTimer); batteryPollTimer = null }
@@ -371,8 +402,8 @@ app.whenReady().then(() => {
           updateTray(false, -1, false)
         })
       } else {
-        (d as AttackSharkX11).on('error', (err: Error) => {
-          console.warn('[usb] driver error — desconectado:', err.message)
+        d.on('error', (err: Error) => {
+          console.warn('[driver] error — desconectado:', err.message)
           if (batteryPollTimer) { clearInterval(batteryPollTimer); batteryPollTimer = null }
           mouseBattery = -1; currentConnMode = null
           try { driver?.close() } catch {}
@@ -398,6 +429,46 @@ app.whenReady().then(() => {
       updateTray(true, mouseBattery, modeName === 'wired', modeName === 'bluetooth')
       console.log(`[connect] conectado via ${modeName}`)
     }
+
+    // ── Windows: use node-hid driver ──────────────────────────────────────────
+    if (IS_WIN) {
+
+      let modes: ConnectionMode[]
+      if (preferredMode === 'bluetooth') {
+        modes = [ConnectionMode.Bluetooth]
+      } else if (preferredMode === 'wired') {
+        modes = [ConnectionMode.Wired, ConnectionMode.Adapter]
+      } else {
+        modes = [ConnectionMode.Adapter, ConnectionMode.Wired]
+      }
+
+      let lastError = ''
+      for (const mode of modes) {
+        try {
+          const modeLabel = mode === ConnectionMode.Adapter ? '2.4GHz'
+                          : mode === ConnectionMode.Wired ? 'USB'
+                          : 'Bluetooth'
+          console.log(`[connect:win] tentando ${modeLabel} (0x${mode.toString(16)})...`)
+          const d = mode === ConnectionMode.Bluetooth
+            ? new AttackSharkX11WinBLE({ delayMs: SAFE_DELAY })
+            : new AttackSharkX11Win({ connectionMode: mode, delayMs: SAFE_DELAY })
+          await d.open()
+          const modeName = mode === ConnectionMode.Adapter ? 'wireless'
+                         : mode === ConnectionMode.Wired ? 'wired'
+                         : 'bluetooth' as const
+          attachDriver(d, modeName)
+          run(() => applyAll(d, state)).catch(e => console.warn('[connect:win] applyAll falhou:', e.message))
+          return { ok: true, mode: modeName }
+        } catch (e) {
+          lastError = e instanceof Error ? e.message : String(e)
+          console.warn(`[connect:win] falhou modo 0x${mode.toString(16)}:`, lastError)
+        }
+      }
+
+      return { ok: false, error: lastError || 'Mouse não encontrado' }
+    }
+
+    // ── Linux: original code ─────────────────────────────────────────────────
 
     // ── Helper: connect via BLE ──────────────────────────────────────────────
     async function tryBLE(): Promise<{ok:boolean,mode?:string,error?:string}> {

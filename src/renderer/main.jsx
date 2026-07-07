@@ -13,5 +13,9 @@ import '@fontsource/jetbrains-mono/600.css'
 import '@fontsource/jetbrains-mono/700.css'
 import './style.css'
 import App from './app.jsx'
+import { initBleBridge } from './ble-bridge.js'
+
+initBleBridge()
 
 ReactDOM.createRoot(document.getElementById('root')).render(<App/>)
+

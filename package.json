@@ -26,7 +26,11 @@
     "diag-anim-params2": "ELECTRON_OVERRIDE_DIST_PATH=/usr/lib/electron34 node_modules/electron/dist/electron scripts/diag-anim-params2.js",
     "diag-long-watch": "ELECTRON_OVERRIDE_DIST_PATH=/usr/lib/electron34 node_modules/electron/dist/electron scripts/diag-long-watch.js",
     "diag-get-report": "ELECTRON_OVERRIDE_DIST_PATH=/usr/lib/electron34 node_modules/electron/dist/electron scripts/diag-get-report.js",
-    "diag-report03-05": "ELECTRON_OVERRIDE_DIST_PATH=/usr/lib/electron34 node_modules/electron/dist/electron scripts/diag-report03-05.js"
+    "diag-report03-05": "ELECTRON_OVERRIDE_DIST_PATH=/usr/lib/electron34 node_modules/electron/dist/electron scripts/diag-report03-05.js",
+    "dev:win": "electron-vite dev",
+    "dist:win": "electron-vite build && electron-builder --win",
+    "dist:linux": "electron-vite build && electron-builder --linux",
+    "dist:all": "electron-vite build && electron-builder --linux --win"
   },
   "build": {
     "appId": "dev.clevs.opensharkx11",
@@ -40,18 +44,23 @@
       "out/**/*",
       "package.json",
       "node_modules/usb/**",
+      "node_modules/node-hid/**",
       "node_modules/node-gyp-build/**",
+      "node_modules/dbus-next/**",
       "node_modules/@electron-toolkit/utils/**",
       "!node_modules/usb/prebuilds/android*/**",
       "!node_modules/usb/prebuilds/darwin*/**",
-      "!node_modules/usb/prebuilds/win32*/**",
       "!node_modules/usb/prebuilds/linux-arm*/**",
-      "!node_modules/usb/prebuilds/linux-ia32/**"
+      "!node_modules/usb/prebuilds/linux-ia32/**",
+      "!node_modules/node-hid/prebuilds/android*/**",
+      "!node_modules/node-hid/prebuilds/darwin*/**",
+      "!node_modules/node-hid/prebuilds/linux-arm*/**"
     ],
     "asar": true,
     "npmRebuild": false,
     "asarUnpack": [
       "node_modules/usb/**",
+      "node_modules/node-hid/**",
       "node_modules/node-gyp-build/**"
     ],
     "linux": {
@@ -61,6 +70,17 @@
       ],
       "category": "Settings",
       "icon": "assets/icons"
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "assets/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
     },
     "deb": {
       "maintainer": "Clevs",
@@ -89,6 +109,7 @@
     "@fontsource/jetbrains-mono": "^5.2.5",
     "@vitejs/plugin-react": "^6.0.2",
     "dbus-next": "^0.10.2",
+    "node-hid": "^3.1.2",
     "pino": "10.3.1",
     "react": "^19.2.7",
     "react-dom": "^19.2.7",

@@ -31,6 +31,8 @@ export enum ConnectionMode {
 	Adapter = 0xfa60,
 	/** Wired mode via USB cable */
 	Wired = 0xfa55,
+	/** Bluetooth Low Energy mode */
+	Bluetooth = 0xff12,
 }
 
 /**

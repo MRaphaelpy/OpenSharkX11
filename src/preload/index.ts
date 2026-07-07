@@ -43,6 +43,35 @@ const api = {
   profilesSave: (name: string, cfg?: object): Promise<string[]> => ipcRenderer.invoke('profiles:save', name, cfg),
   profilesLoad: (name: string) => ipcRenderer.invoke('profiles:load', name),
   profilesDelete: (name: string): Promise<string[]> => ipcRenderer.invoke('profiles:delete', name),
+
+  // ── BLE (Windows Bluetooth via Web Bluetooth API) ──
+  // Main → Renderer: request BLE GATT connection
+  onBleConnect: (cb: () => void) => {
+    const h = () => cb()
+    ipcRenderer.on('ble:connect', h)
+    return () => ipcRenderer.off('ble:connect', h)
+  },
+  // Main → Renderer: write data to GATT fee3
+  onBleWrite: (cb: (data: number[]) => void) => {
+    const h = (_: unknown, data: number[]) => cb(data)
+    ipcRenderer.on('ble:write', h)
+    return () => ipcRenderer.off('ble:write', h)
+  },
+  // Main → Renderer: disconnect BLE
+  onBleDisconnect: (cb: () => void) => {
+    const h = () => cb()
+    ipcRenderer.on('ble:disconnect', h)
+    return () => ipcRenderer.off('ble:disconnect', h)
+  },
+  // Renderer → Main: report BLE events
+  bleReady: () => ipcRenderer.send('ble:ready'),
+  bleFailed: (error: string) => ipcRenderer.send('ble:failed', error),
+  bleWriteDone: () => ipcRenderer.send('ble:write-done'),
+  bleWriteError: (error: string) => ipcRenderer.send('ble:write-error', error),
+  bleBattery: (pct: number) => ipcRenderer.send('ble:battery', pct),
+  bleDpiStage: (stage: number) => ipcRenderer.send('ble:dpi-stage', stage),
+  bleDisconnected: () => ipcRenderer.send('ble:disconnected'),
+  bleLog: (msg: string) => ipcRenderer.send('ble:log', msg),
 }
 
 try {

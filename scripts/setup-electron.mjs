@@ -1,6 +1,13 @@
 #!/usr/bin/env node
 // Aponta node_modules/electron para o binário do sistema (electron34 no Arch/CachyOS)
 // Evita depender do electron-rebuild (incompatível com Node 26+ no momento).
+
+// Windows uses the bundled Electron binary — skip system setup
+if (process.platform === 'win32') {
+  console.log('[setup-electron] Windows detected — skipping system Electron setup')
+  process.exit(0)
+}
+
 import { existsSync, mkdirSync, writeFileSync, symlinkSync, unlinkSync, readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
